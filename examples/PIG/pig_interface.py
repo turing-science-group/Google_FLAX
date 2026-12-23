@@ -1,3 +1,69 @@
+# 10 vertices (main characters)
+vertices = [ "Napoleon", "Snowball",
+    "Squealer", "Old Major",
+    "Boxer", "Benjamin",
+    "Clover", "Moses",
+    "Mollie", "Mr. Jones" ]
+
+# Complete directed edge list: (winner, loser) for all 45 unique pairs
+directed_edges = [ # Napoleon (9 wins)
+    ("Napoleon", "Snowball"),
+    ("Napoleon", "Squealer"),
+    ("Napoleon", "Old Major"),
+    ("Napoleon", "Boxer"),
+    ("Napoleon", "Benjamin"),
+    ("Napoleon", "Clover"),
+    ("Napoleon", "Moses"),
+    ("Napoleon", "Mollie"),
+    ("Napoleon", "Mr. Jones"),
+    # Snowball (8 wins)
+    ("Snowball", "Squealer"),
+    ("Snowball", "Old Major"),
+    ("Snowball", "Boxer"),
+    ("Snowball", "Benjamin"),
+    ("Snowball", "Clover"),
+    ("Snowball", "Moses"),
+    ("Snowball", "Mollie"),
+    ("Snowball", "Mr. Jones"),
+    # Squealer (7 wins)
+    ("Squealer", "Old Major"),
+    ("Squealer", "Boxer"),
+    ("Squealer", "Benjamin"),
+    ("Squealer", "Clover"),
+    ("Squealer", "Moses"),
+    ("Squealer", "Mollie"),
+    ("Squealer", "Mr. Jones"),
+    # Old Major (6 wins)
+    ("Old Major", "Boxer"),
+    ("Old Major", "Benjamin"),
+    ("Old Major", "Clover"),
+    ("Old Major", "Moses"),
+    ("Old Major", "Mollie"),
+    ("Old Major", "Mr. Jones"),
+    # Boxer (5 wins)
+    ("Boxer", "Benjamin"),
+    ("Boxer", "Clover"),
+    ("Boxer", "Moses"),
+    ("Boxer", "Mollie"),
+    ("Boxer", "Mr. Jones"),
+    # Benjamin (4 wins)
+    ("Benjamin", "Clover"),
+    ("Benjamin", "Moses"),
+    ("Benjamin", "Mollie"),
+    ("Benjamin", "Mr. Jones"),
+    # Clover (3 wins)
+    ("Clover", "Moses"),
+    ("Clover", "Mollie"),
+    ("Clover", "Mr. Jones"),
+    # Moses (2 wins)
+    ("Moses", "Mollie"),
+    ("Moses", "Mr. Jones"),
+    # Mollie (1 win)
+    ("Mollie", "Mr. Jones"), ]
+
+print( len(directed_edges) == len(vertices) * (len(vertices) - 1) // 2 == 45 ) # Verify completeness: 45 unique unordered pairs covered
+
+
 def is_prime(n):
     if n < 2:
         return False
