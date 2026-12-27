@@ -1,7 +1,9 @@
 import random
 import re
 import nltk
+from nltk.parse import RecursiveDescentParser
 
+# --- 1. ENGLISH GRAMMAR DEFINITION ---
 pig_grammar_english = nltk.CFG.fromstring(""" S -> SetupQ '?' | MechanicsQ '?' | MoveQ '?' | ConflictQ '?' | OwnershipQ '?' | SimultaneousQ '?'
     SetupQ -> 'What' 'is' 'on' 'each' 'card' ',' 'and' 'how' 'are' 'they' 'set' 'up' StartTime OptGraph
     MechanicsQ -> 'How' 'do' 'players' 'take' 'turns' 'in' GameName
@@ -28,14 +30,14 @@ pig_grammar_english = nltk.CFG.fromstring(""" S -> SetupQ '?' | MechanicsQ '?' |
     AdjVertex      -> 'an' 'adjacent' 'vertex' | NamedVertex
     VertexID       -> 'A' | 'B' | 'C' | 'D'
     GameName    -> 'PIG' | 'the' 'Prime' 'Integer' 'Game'
-    OptGraph    -> 'on' 'the' 'graph' | 
+    OptGraph    -> 'on' 'the' 'graph' |
     MoveVerbInf -> 'move' | 'shift' | 'send'
     MoveVerbFin -> 'moves' | 'shifts' | 'sends'
     CollideVerb -> 'meet' | 'collide' | 'land' 'together'
     StartTime   -> 'initially' | 'at' 'the' 'start' 'of' 'the' 'game'
     EndTime     -> 'when' 'the' 'game' 'ends' | 'at' 'the' 'end' 'of' GameName """)
 
-# Surzhyk PCFG with weighted probabilities for mixed Russian/Ukrainian vocabulary
+# --- 2. SURZHYK GRAMMAR DEFINITION ---
 pig_grammar_surzhyk = nltk.PCFG.fromstring("""
     S -> SetupQ '?' [0.15] | MechanicsQ '?' [0.15] | MoveQ '?' [0.2] | ConflictQ '?' [0.2] | OwnershipQ '?' [0.15] | SimultaneousQ '?' [0.15]
     SetupQ -> 'Шо' 'нарисовано' 'на' 'каждій' 'карточці' ',' 'і' 'як' 'вони' 'розставлені' StartTime OptGraph [0.6]
@@ -87,20 +89,26 @@ pig_grammar_surzhyk = nltk.PCFG.fromstring("""
     EndTime     -> 'після' 'конца' 'гри' [0.6] | 'в' 'кінці' GameName [0.4]
 """)
 
+# --- 3. UTILITIES AND MAPPING ---
+ENG_TO_SURZHYK_MAP = {
+    'lion': 'лев', 'tiger': 'тигр', 'bear': 'ведмідь', 'wolf': 'вовк', 'fox': 'лис', 'eagle': 'орел', 'deer': 'олень',
+    'Alice': 'Аліса', 'Amy': 'Емі', 'Alex': 'Алекс', 'Andrew': 'Андрій', 'Anna': 'Анна',
+    'Bob': 'Боб', 'Ben': 'Бен', 'Brian': 'Браян', 'Bella': 'Белла', 'Beatrice': 'Беатріс',
+    "Alice's": 'Аліси', "Amy's": 'Емі', "Alex's": 'Алекса', "Andrew's": 'Андрія', "Anna's": 'Анни',
+    "Bob's": 'Боба', "Ben's": 'Бена', "Brian's": 'Браяна', "Bella's": 'Белли', "Beatrice's": 'Беатріс'
+}
+
 def sample(grammar, symbol=None):
     if symbol is None:
         symbol = grammar.start()
     if isinstance(symbol, str):
         return [symbol]
-    
-    # Check if the grammar is a PCFG to sample by weights
     productions = grammar.productions(lhs=symbol)
     if hasattr(productions[0], 'prob'):
         weights = [prod.prob() for prod in productions]
         prod = random.choices(productions, weights=weights)[0]
     else:
         prod = random.choice(productions)
-        
     out = []
     for sym in prod.rhs():
         out.extend(sample(grammar, sym))
@@ -112,11 +120,104 @@ def format_q(tokens):
     text = re.sub(r"\s+'s\b", "'s", text)
     return text
 
-random.seed(7)
-print("=== ENGLISH SENTENCES ===")
-for i in range(1, 11):
-    print(f"{i:2d}. {format_q(sample(pig_grammar_english))}")
+def translate_english_to_surzhyk(english_sentence, eng_grammar, surzhyk_grammar):
+    # Protect possessive names (e.g., Alice's) so that they stay as a single token during punctuation split
+    prepared = english_sentence
+    # Temporary placeholder mappings to bypass punctuation attachment
+    placeholders = {
+        "Alice's": "__ALICES__", "Amy's": "__AMYS__", "Alex's": "__ALEXS__", "Andrew's": "__ANDREWS__", "Anna's": "__ANNAS__",
+        "Bob's": "__BOBS__", "Ben's": "__BENS__", "Brian's": "__BRIANS__", "Bella's": "__BELLAS__", "Beatrice's": "__BEATRICES__"
+    }
+    for k, v in placeholders.items():
+        prepared = prepared.replace(k, v)
+        
+    # Cleanly isolate formatting/punctuation characters
+    prepared = prepared.replace(',', ' , ').replace('.', ' . ').replace('?', ' ? ')
+    tokens = [t for t in prepared.split() if t]
+    
+    # Restore possessives as single strings
+    reverse_placeholders = {v: k for k, v in placeholders.items()}
+    tokens = [reverse_placeholders.get(t, t) for t in tokens]
+    
+    parser = RecursiveDescentParser(eng_grammar)
+    try:
+        trees = list(parser.parse(tokens))
+        if not trees:
+            return "Could not parse the English sentence."
+        tree = trees[0]
+    except Exception as e:
+        return f"Parsing error: {e}"
 
-print("\n=== SURZHYK SENTENCES ===")
-for i in range(1, 11):
-    print(f"{i:2d}. {format_q(sample(pig_grammar_surzhyk))}")
+    parsed_data = {}
+    def extract_variables(t):
+        if isinstance(t, nltk.Tree):
+            label = t.label()
+            if label in ['BareCard', 'PlayerA', 'PlayerB', 'PossPlayerA', 'PossPlayerB', 'VertexID']:
+                val = " ".join(t.leaves())
+                parsed_data[label] = val
+            for child in t:
+                extract_variables(child)
+    extract_variables(tree)
+
+    mapped_vars = {k: ENG_TO_SURZHYK_MAP.get(v, v) for k, v in parsed_data.items()}
+    sent_str = " ".join(tokens)
+
+    def resolve_production(lhs_name):
+        productions = surzhyk_grammar.productions(lhs=nltk.Nonterminal(lhs_name))
+        weights = [p.prob() for p in productions]
+        chosen_prod = random.choices(productions, weights=weights)[0]
+        output_tokens = []
+        for sym in chosen_prod.rhs():
+            if isinstance(sym, nltk.Nonterminal):
+                sym_str = str(sym)
+                if 'BareCard' in sym_str and 'BareCard' in mapped_vars:
+                    card_val = mapped_vars['BareCard']
+                    if sym_str == 'BareCardNom':
+                        output_tokens.append(card_val)
+                    elif sym_str in ['BareCardAcc', 'BareCardGen']:
+                        inflected = {'лев': 'лева', 'тигр': 'тигра', 'ведмідь': 'ведмедя', 'вовк': 'вовка', 'лис': 'лиса', 'орел': 'орла', 'олень': 'оленя'}
+                        output_tokens.append(inflected.get(card_val, card_val))
+                elif sym_str == 'PlayerA' and 'PlayerA' in mapped_vars:
+                    output_tokens.append(mapped_vars['PlayerA'])
+                elif sym_str == 'PlayerB' and 'PlayerB' in mapped_vars:
+                    output_tokens.append(mapped_vars['PlayerB'])
+                elif sym_str == 'PossPlayerA' and 'PossPlayerA' in mapped_vars:
+                    output_tokens.append(mapped_vars['PossPlayerA'])
+                elif sym_str == 'PossPlayerB' and 'PossPlayerB' in mapped_vars:
+                    output_tokens.append(mapped_vars['PossPlayerB'])
+                elif sym_str == 'VertexID' and 'VertexID' in mapped_vars:
+                    output_tokens.append(mapped_vars['VertexID'])
+                else:
+                    output_tokens.extend(resolve_production(sym_str))
+            else:
+                output_tokens.append(sym)
+        return output_tokens
+
+    target_lhs = None
+    if "What is on each card" in sent_str:
+        target_lhs = 'SetupQ'
+    elif "How do players" in sent_str or "How is the winner" in sent_str:
+        target_lhs = 'MechanicsQ'
+    elif "Can a player" in sent_str:
+        target_lhs = 'MoveQ'
+    elif "What happens if" in sent_str or ("onto" in sent_str and "at the same time" in sent_str):
+        target_lhs = 'ConflictQ'
+    elif "lose ownership" in sent_str or "who owns" in sent_str:
+        target_lhs = 'OwnershipQ'
+    elif "Is the" in sent_str or "Is" in sent_str:
+        target_lhs = 'SimultaneousQ'
+
+    if target_lhs:
+        tokens_out = resolve_production(target_lhs) + ['?']
+        return format_q(tokens_out)
+    else:
+        return "Unknown sentence structure."
+
+# --- 4. EXECUTION AND FORMATTING ---
+random.seed(42)
+print("=== ENGLISH / SURZHYK ALIGNED PAIRS ===\n")
+for i in range(1, 31):
+    eng_sent = format_q(sample(pig_grammar_english))
+    surzhyk_sent = translate_english_to_surzhyk(eng_sent, pig_grammar_english, pig_grammar_surzhyk)
+    print(f"{i:2d}. English:  {eng_sent}")
+    print(f"    Surzhyk:  {surzhyk_sent}\n")
