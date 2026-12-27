@@ -98,6 +98,26 @@ ENG_TO_SURZHYK_MAP = {
     "Bob's": 'Боба', "Ben's": 'Бена', "Brian's": 'Браяна', "Bella's": 'Белли', "Beatrice's": 'Беатріс'
 }
 
+# Explicit representation of Permutations in Symmetric Group Sn
+# Format: rule_name -> permutation cycle / index mapping from English structure to Surzhyk structure
+STRUCTURAL_PERMUTATIONS = {
+    'PossCardA': {
+        'desc': "English [PossPlayerA(1), BareCard(2)] -> Surzhyk [BareCardNom(2), PossPlayerA(1)]",
+        'permutation_S2': '(1 2)',  # Disjoint cycle notation in S_2
+        'mapping': [1, 0]          # [index_of_second_item, index_of_first_item]
+    },
+    'PossCardB': {
+        'desc': "English [PossPlayerB(1), BareCard(2)] -> Surzhyk [BareCardNom(2), PossPlayerB(1)]",
+        'permutation_S2': '(1 2)',
+        'mapping': [1, 0]
+    },
+    'PossCardBGen': {
+        'desc': "English [PossPlayerB(1), BareCard(2)] -> Surzhyk [BareCardGen(2), PossPlayerB(1)]",
+        'permutation_S2': '(1 2)',
+        'mapping': [1, 0]
+    }
+}
+
 def sample(grammar, symbol=None):
     if symbol is None:
         symbol = grammar.start()
@@ -116,37 +136,33 @@ def sample(grammar, symbol=None):
 
 def format_q(tokens):
     text = " ".join(tokens)
-    text = re.sub(r"\s+([,.:!?])", r"\1", text)
-    text = re.sub(r"\s+'s\b", "'s", text)
+    text = re.sub(r"\
+s+([,.:!?])", r"\1", text)
+    text = re.sub(r"\
+s+'s\b", "'s", text)
     return text
 
-def translate_english_to_surzhyk(english_sentence, eng_grammar, surzhyk_grammar):
-    # Protect possessive names (e.g., Alice's) so that they stay as a single token during punctuation split
+def translate_english_to_surzhyk_explicit(english_sentence, eng_grammar, surzhyk_grammar):
     prepared = english_sentence
-    # Temporary placeholder mappings to bypass punctuation attachment
-    placeholders = {
-        "Alice's": "__ALICES__", "Amy's": "__AMYS__", "Alex's": "__ALEXS__", "Andrew's": "__ANDREWS__", "Anna's": "__ANNAS__",
-        "Bob's": "__BOBS__", "Ben's": "__BENS__", "Brian's": "__BRIANS__", "Bella's": "__BELLAS__", "Beatrice's": "__BEATRICES__"
-    }
+    placeholders = { "Alice's": "__ALICES__", "Amy's": "__AMYS__", "Alex's": "__ALEXS__", "Andrew's": "__ANDREWS__", "Anna's": "__ANNAS__",
+        "Bob's": "__BOBS__", "Ben's": "__BENS__", "Brian's": "__BRIANS__", "Bella's": "__BELLAS__", "Beatrice's": "__BEATRICES__" }
     for k, v in placeholders.items():
         prepared = prepared.replace(k, v)
-        
-    # Cleanly isolate formatting/punctuation characters
+
     prepared = prepared.replace(',', ' , ').replace('.', ' . ').replace('?', ' ? ')
     tokens = [t for t in prepared.split() if t]
-    
-    # Restore possessives as single strings
+
     reverse_placeholders = {v: k for k, v in placeholders.items()}
     tokens = [reverse_placeholders.get(t, t) for t in tokens]
-    
+
     parser = RecursiveDescentParser(eng_grammar)
     try:
         trees = list(parser.parse(tokens))
         if not trees:
-            return "Could not parse the English sentence."
+            return "Could not parse the English sentence.", []
         tree = trees[0]
     except Exception as e:
-        return f"Parsing error: {e}"
+        return f"Parsing error: {e}", []
 
     parsed_data = {}
     def extract_variables(t):
@@ -162,10 +178,18 @@ def translate_english_to_surzhyk(english_sentence, eng_grammar, surzhyk_grammar)
     mapped_vars = {k: ENG_TO_SURZHYK_MAP.get(v, v) for k, v in parsed_data.items()}
     sent_str = " ".join(tokens)
 
+    detected_permutations = []
+
     def resolve_production(lhs_name):
         productions = surzhyk_grammar.productions(lhs=nltk.Nonterminal(lhs_name))
         weights = [p.prob() for p in productions]
         chosen_prod = random.choices(productions, weights=weights)[0]
+
+        # Check if the structure undergoes synchronous permutation in the symmetric group
+        if lhs_name in STRUCTURAL_PERMUTATIONS:
+            perm_info = STRUCTURAL_PERMUTATIONS[lhs_name]
+            detected_permutations.append(f"Permutation applied at [{lhs_name}]: {perm_info['permutation_S2']} in S_2 ({perm_info['desc']})")
+
         output_tokens = []
         for sym in chosen_prod.rhs():
             if isinstance(sym, nltk.Nonterminal):
@@ -209,15 +233,21 @@ def translate_english_to_surzhyk(english_sentence, eng_grammar, surzhyk_grammar)
 
     if target_lhs:
         tokens_out = resolve_production(target_lhs) + ['?']
-        return format_q(tokens_out)
+        return format_q(tokens_out), detected_permutations
     else:
-        return "Unknown sentence structure."
+        return "Unknown sentence structure.", []
 
 # --- 4. EXECUTION AND FORMATTING ---
 random.seed(42)
-print("=== ENGLISH / SURZHYK ALIGNED PAIRS ===\n")
-for i in range(1, 31):
+print("=== ENGLISH / SURZHYK ALIGNED PAIRS WITH EXPLICIT PERMUTATIONS ===\n")
+for i in range(1, 11):
     eng_sent = format_q(sample(pig_grammar_english))
-    surzhyk_sent = translate_english_to_surzhyk(eng_sent, pig_grammar_english, pig_grammar_surzhyk)
+    surzhyk_sent, perms = translate_english_to_surzhyk_explicit(eng_sent, pig_grammar_english, pig_grammar_surzhyk)
     print(f"{i:2d}. English:  {eng_sent}")
-    print(f"    Surzhyk:  {surzhyk_sent}\n")
+    print(f"    Surzhyk:  {surzhyk_sent}")
+    if perms:
+        for p in perms:
+            print(f"    [Symmetric Group S_n]: {p}")
+    else:
+        print("    [Symmetric Group S_n]: Identity permutation (e) / Monotone (No structural reordering)")
+    print()
